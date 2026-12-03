@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISGAB Board</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
+</head>
+<body>
+<header id="topp">
+  <div id="flikar"></div>
+  <div id="uppladdning" tabindex="0" role="button">Ladda upp anlöpsjournal</div>
+  <div id="lagesknappar">
+    <button id="btnMork" class="ruta">Mörkt läge</button>
+    <button id="btnSlack" class="ruta">Släck</button>
+  </div>
+  <h1 id="rubrik"></h1>
+  <div id="hogerknappar"></div>
+</header>
+<main id="tavla"></main>
+
+<div id="status"></div>
+
+<!-- Stora vyn -->
+<div id="storvy" class="overlagg dold">
+  <div class="storbild"><img id="storbildImg" alt=""></div>
+  <div class="storknappar">
+    <button id="btnRedigera" class="primar">Redigera</button>
+    <button id="btnStang" class="sekundar">Stäng</button>
+  </div>
+</div>
+
+<!-- Dialog (ta bort / uppladdning) -->
+<div id="dialog" class="overlagg dold">
+  <div class="dialogruta">
+    <p id="dialogText"></p>
+    <div id="dialogKnappar"></div>
+  </div>
+</div>
+
+<!-- Släckt skärm -->
+<div id="slackt" class="dold"><button id="btnTand">Tänd</button></div>
+
+<input type="file" id="filval" accept=".docx,.xlsx" hidden>
+<script src="app.js"></script>
+</body>
+</html>

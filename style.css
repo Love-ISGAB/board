@@ -1,0 +1,106 @@
+:root {
+  --fon: #f3f2ef; --band: #3860b2; --blatext: #3860b2; --ruta: #ffffff; --text: #000000; --lank: #005fb8;
+  --kort: #ffffff; --skugga: 0 1px 3px rgba(0,0,0,.18);
+}
+body.mork {
+  --fon: #121418; --band: #223662; --blatext: #8ab0f5; --ruta: #22262e; --text: #e1e4e8; --lank: #8ab0f5;
+  --kort: #ffffff; --skugga: 0 1px 3px rgba(0,0,0,.6);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--fon); color: var(--text); font-family: "Open Sans", "Segoe UI", Arial, sans-serif;
+  display: flex; flex-direction: column; overflow: hidden; user-select: none;
+}
+button { font-family: inherit; cursor: pointer; }
+
+/* Rubrikraden */
+#topp { position: relative; display: flex; align-items: center; gap: 1vh; padding: 1vh 0.8vw 0.6vh; height: 11vh; flex: none; }
+#uppladdning {
+  height: 100%; width: 21vw; border: 2px dashed #8a8a8a; background: var(--ruta); color: var(--lank);
+  display: flex; align-items: center; justify-content: center; font-size: 2.6vh; font-weight: 600; cursor: pointer; text-align: center;
+}
+#uppladdning.drag { border-color: var(--band); background: #dfe8fb; }
+#lagesknappar { display: flex; flex-direction: column; gap: 0.6vh; height: 100%; }
+.ruta {
+  flex: 1; width: 9.5vw; background: var(--ruta); color: var(--blatext); border: 2px solid #c8c8c8; border-radius: 0.8vh;
+  font-size: 1.9vh; font-weight: 600;
+}
+#rubrik { position: absolute; left: 50%; transform: translateX(-50%); margin: 0; font-size: 6.5vh; font-weight: 400; color: var(--text); }
+#rubrik.fort { font-size: 4.5vh; }
+#hogerknappar { margin-left: auto; display: flex; gap: 0.6vw; height: 70%; }
+#hogerknappar button { padding: 0 1.2vw; font-size: 2vh; }
+
+/* ISGAB Board (?vy=board): flikar till vänster, uppladdning till höger */
+#flikar { display: none; }
+body.flikvy #flikar { display: grid; grid-template-columns: 9.5vw 14vw; grid-template-rows: 1fr 1fr; gap: 0.6vh 0.4vw; height: 100%; order: 0; }
+body.flikvy #flikar .ruta { width: auto; }
+.flik.vald { background: var(--band); color: #fff; border-color: var(--band); }
+body.flikvy #lagesknappar { order: 1; justify-content: center; }
+body.flikvy #lagesknappar .ruta { flex: 0 0 48%; }
+body.flikvy #btnSlack { display: none; }
+body.flikvy #hogerknappar { order: 2; height: 100%; align-items: stretch; }
+body.flikvy #hogerknappar .ruta { width: auto; min-width: 9.5vw; white-space: nowrap; }
+body.flikvy #uppladdning { order: 3; width: 15vw; font-size: 2.2vh; }
+body.flikvy #rubrik { font-size: 5.5vh; }
+body.flikvy #rubrik.fort { font-size: 4.5vh; }
+
+/* Tavlan */
+#tavla { flex: 1; display: flex; flex-direction: column; gap: 0.5vh; padding: 0 0.5vw 0.6vh; min-height: 0; }
+.band {
+  background: var(--band); color: #fff; font-size: 2.1vh; height: 3.3vh; line-height: 3.3vh; text-align: center;
+  border-radius: 0.3vh; position: relative; white-space: nowrap; overflow: hidden;
+}
+.band .fort {
+  position: absolute; right: 0.4vw; top: 0.35vh; height: 2.6vh; line-height: 2.4vh; font-size: 1.7vh; padding: 0 0.8vw;
+  background: var(--ruta); color: var(--blatext); border: 0; border-radius: 0.4vh; font-weight: 600;
+}
+.band.hel .fort { left: 0.3vw; right: 0.3vw; padding: 0 0.3vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rutnat { display: grid; gap: 0.5vh 0.35vw; min-height: 0; }
+.sektion { display: flex; flex-direction: column; gap: 0.5vh; min-height: 0; }
+
+/* Korten */
+.plats { position: relative; min-width: 0; min-height: 0; }
+.kort {
+  position: absolute; inset: 0; background: var(--kort); border-radius: 0.6vh; box-shadow: var(--skugga);
+  overflow: hidden; cursor: pointer;
+}
+.kort .bild { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; background: #fff; }
+.kort img { width: 100%; height: 100%; object-fit: contain; object-position: top center; display: block; }
+.kort.xlsx img { object-fit: cover; }
+body.mork .kort .bild { filter: invert(0.88) hue-rotate(180deg); }
+.kort .saknas { color: #888; font-size: 1.6vh; padding: 1vh; text-align: center; }
+.korg {
+  position: absolute; right: 0.3vw; bottom: 0.4vh; width: 3.4vh; height: 3.4vh; border: 0; border-radius: 0.5vh;
+  background: rgba(255,255,255,.85); padding: 0.4vh; display: flex; align-items: center; justify-content: center;
+}
+body.mork .korg { background: rgba(31,31,31,.9); }
+.korg svg { width: 100%; height: 100%; fill: #c62828; }
+.kort.ny { outline: 0.4vh solid #2e7d32; }
+
+/* Överlägg */
+.overlagg { position: fixed; inset: 0; background: rgba(0,0,0,.72); z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.dold { display: none !important; }
+.storbild { height: 84vh; aspect-ratio: 0.72; background: #fff; display: flex; align-items: flex-start; justify-content: center; overflow: hidden; }
+.storbild img { width: 100%; height: 100%; object-fit: contain; object-position: top center; }
+.storbild.xlsx img { object-fit: cover; }
+body.mork .storbild { filter: invert(0.88) hue-rotate(180deg); }
+.storknappar { display: flex; gap: 2vw; margin-top: 2vh; }
+.storknappar button, #dialogKnappar button { height: 6vh; min-width: 11vw; padding: 0 1.5vw; font-size: 2.3vh; border: 0; border-radius: 0.8vh; color: #fff; }
+.primar { background: #3860b2; } .sekundar { background: #757575; } .fara { background: #c62828; }
+.dialogruta { background: var(--ruta); color: var(--text); padding: 4vh 3vw; border-radius: 1vh; text-align: center; max-width: 80vw; }
+.dialogruta p { font-size: 2.8vh; margin: 0 0 3vh; white-space: pre-line; }
+#dialogKnappar { display: flex; gap: 1vw; justify-content: center; flex-wrap: wrap; }
+#dialogKnappar button:disabled { opacity: .5; cursor: default; }
+
+#slackt { position: fixed; inset: 0; background: #000; z-index: 50; }
+#btnTand {
+  position: absolute; left: calc(21vw + 1.6vw); top: 6vh; width: 9.5vw; height: 4.5vh; background: #1c1e22; color: #aaaeb4;
+  border: 0; border-radius: 0.8vh; font-size: 1.9vh;
+}
+#status {
+  position: fixed; left: 50%; bottom: 2vh; transform: translateX(-50%); background: #323232; color: #fff; padding: 1.2vh 2vw;
+  border-radius: 0.8vh; font-size: 2vh; z-index: 60; display: none; max-width: 80vw; text-align: center;
+}
+#status.fel { background: #b71c1c; }
+#status.ok { background: #2e7d32; }
