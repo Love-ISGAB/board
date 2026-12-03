@@ -67,7 +67,7 @@ body.flikvy #rubrik.fort { font-size: 4.5vh; }
 }
 .kort .bild { position: absolute; inset: 0; display: flex; align-items: flex-start; justify-content: center; background: #fff; }
 .kort img { width: 100%; height: 100%; object-fit: contain; object-position: top center; display: block; }
-.kort.xlsx img { object-fit: cover; }
+/* Hela journalen ska alltid synas (Love 2026-12-03): "cover" klippte bort nederdelen på breda skärmar */
 body.mork .kort .bild { filter: invert(0.88) hue-rotate(180deg); }
 .kort .saknas { color: #888; font-size: 1.6vh; padding: 1vh; text-align: center; }
 .korg {
@@ -83,7 +83,6 @@ body.mork .korg { background: rgba(31,31,31,.9); }
 .dold { display: none !important; }
 .storbild { height: 84vh; aspect-ratio: 0.72; background: #fff; display: flex; align-items: flex-start; justify-content: center; overflow: hidden; }
 .storbild img { width: 100%; height: 100%; object-fit: contain; object-position: top center; }
-.storbild.xlsx img { object-fit: cover; }
 body.mork .storbild { filter: invert(0.88) hue-rotate(180deg); }
 .storknappar { display: flex; gap: 2vw; margin-top: 2vh; }
 .storknappar button, #dialogKnappar button { height: 6vh; min-width: 11vw; padding: 0 1.5vw; font-size: 2.3vh; border: 0; border-radius: 0.8vh; color: #fff; }
