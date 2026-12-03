@@ -12,7 +12,7 @@ const MAPP_ARKIV = 'Board-arkiv';
 const LISTA_ETA = 'Board ETA';
 const LOKAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);   // lokal server (Windows) med Dropbox-arkiv
 const INTERVALL = 10000;      // journalmapparna var 10:e s
-const INTERVALL_ETA = 20000;   // ETA-listan och förhandsbilderna var 20:e s
+const INTERVALL_ETA = 10000;   // ETA-listan och förhandsbilderna var 10:e s
 
 const VYER = {
   hm: {
@@ -207,7 +207,12 @@ function jamfor(x, y) { return x.pos - y.pos || (y.lastModifiedDateTime > x.last
 
 // ---------- Förhandsbilder ----------
 function bildkalla(f) {
-  if (f.xlsx) { const p = forhand.get(f.spId); if (p) return { id: p.id, nyckel: p.name }; return null; }
+  if (f.xlsx) {
+    const p = forhand.get(f.spId); if (p) return { id: p.id, nyckel: p.name };
+    // Förhandskopian (med ☒/☐) görs av flödet "Board läs ETA" några minuter efter uppladdning –
+    // visa SharePoints egen bild av journalen så länge, i stället för ett tomt kort.
+    return { id: f.id, nyckel: f.id + '|' + f.lastModifiedDateTime + '|orig' };
+  }
   return { id: f.id, nyckel: f.id + '|' + f.lastModifiedDateTime };
 }
 async function bildUrl(f, storlek) {
@@ -215,7 +220,7 @@ async function bildUrl(f, storlek) {
   const nyckel = k.nyckel + '|' + storlek;
   const c = bildCache.get(nyckel);
   const farsk = Date.now() - new Date(f.lastModifiedDateTime).getTime() < 10 * 60000;
-  if (c && Date.now() - c.tid < (farsk ? 45000 : 40 * 60000)) return c.url;
+  if (c && Date.now() - c.tid < (farsk ? 15000 : 40 * 60000)) return c.url;
   try {
     const j = await graf('/drives/' + driveId + '/items/' + k.id + '/thumbnails?select=' + storlek);
     const url = j.value && j.value[0] && j.value[0][storlek] && j.value[0][storlek].url;
@@ -524,7 +529,12 @@ $('btnSlack').addEventListener('click', () => $('slackt').classList.remove('dold
 $('btnTand').addEventListener('click', () => $('slackt').classList.add('dold'));
 sattMork(lasLage('boardMork') === '1');
 
+let friskar = false;
 async function friskaBilder() {
+  if (friskar) return; friskar = true;
+  try { await friskaBilder2(); } finally { friskar = false; }
+}
+async function friskaBilder2() {
   for (const kort of document.querySelectorAll('.kort')) {
     const f = kortData.get(kort.dataset.id); if (!f) continue;
     if (Date.now() - new Date(f.lastModifiedDateTime).getTime() > 10 * 60000) continue;
@@ -537,6 +547,93 @@ async function friskaBilder() {
   }
 }
 
+// ---------- Egen förhandskopia med ☒/☐ direkt (Love 2026-12-03) ----------
+// Förut gjordes kopian bara av flödet "Board läs ETA", som upptäcker ändringen först efter några minuter.
+// Nu gör sidan själv samma sak som Office-skriptet BoardForhandsbild, via Graphs Excel-API, så fort en
+// Excel-journal har legat still i 20 s. Kopians namn <ID>-<ändringstid>.xlsx är samma på alla skärmar,
+// och kopieringen görs med conflictBehavior=fail, så bara en skärm hinner göra den.
+const sov = ms => new Promise(r => setTimeout(r, ms));
+const forhandPagar = new Set();
+let forhandKor = false;
+function tidKod(iso) { return String(iso).replace(/[-:TZ]/g, '').slice(0, 14); }
+function forhandTid(p) { const m = /-(\d{14})\.xlsx$/i.exec(p.name); return m ? m[1] : ''; }
+async function grafIgen(sokvag, opt) {
+  // Excel-API:t svarar ibland 404/423/503 de första sekunderna efter en kopiering
+  for (let i = 0; ; i++) {
+    try { return await graf(sokvag, opt); } catch (e) { if (i >= 5) throw e; await sov(2000); }
+  }
+}
+async function fixaKopia(id) {
+  const w = '/drives/' + driveId + '/items/' + id + '/workbook';
+  const blad = (await grafIgen(w + '/worksheets?$select=name&$top=1')).value[0].name;
+  const ws = w + "/worksheets('" + encodeURIComponent(blad.replace(/'/g, "''")) + "')";
+  const ur = await grafIgen(ws + '/usedRange?$select=address,values,rowIndex,columnIndex');
+  const v = ur.values || [];
+  // 1) Kryssrutor (SANT/FALSKT) -> ☒/☐ (null = cellen lämnas orörd)
+  let andrat = false;
+  const ny = v.map(rad => rad.map(c => { if (typeof c === 'boolean') { andrat = true; return c ? '☒' : '☐'; } return null; }));
+  const adress = String(ur.address).split('!').pop();
+  if (andrat) await grafIgen(ws + "/range(address='" + adress + "')", {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: ny }) });
+  // 2) Rubriken (första texten på rad 1) så stor som får plats, högst 96 pt – som skriptet
+  if (ur.rowIndex === 0 && v.length) {
+    const r0 = v[0], a = r0.findIndex(x => String(x).trim() !== '');
+    if (a >= 0) {
+      let b = r0.findIndex((x, k) => k > a && String(x).trim() !== ''); if (b < 0) b = r0.length;
+      let bredd = 0;
+      for (let k = a; k < b; k++) bredd += (await grafIgen(ws + '/cell(row=0,column=' + (ur.columnIndex + k) + ')/format?$select=columnWidth')).columnWidth || 0;
+      const t = String(r0[a]).trim(); let e = 0;
+      for (const ch of t) e += ch === ' ' ? 0.28 : (ch !== ch.toLowerCase() ? 0.74 : 0.58);
+      const z = Math.min(96, Math.floor(bredd * 0.96 / Math.max(1, e)));
+      const cell = ws + '/cell(row=0,column=' + (ur.columnIndex + a) + ')';
+      const font = await grafIgen(cell + '/format/font?$select=size');
+      if (z > (font.size || 0)) {
+        await grafIgen(cell + '/format/font', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ size: z }) });
+        await grafIgen(cell + '/format', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rowHeight: Math.max(52, Math.ceil(z * 1.2)) }) });
+      }
+    }
+  }
+}
+async function gorForhand(f) {
+  const tk = tidKod(f.lastModifiedDateTime);
+  const p = forhand.get(f.spId);
+  if (p && forhandTid(p) >= tk) return;                 // det finns redan en kopia av den här versionen
+  const namn = f.spId + '-' + tk + '.xlsx';
+  if (forhandPagar.has(namn)) return;
+  forhandPagar.add(namn);
+  const r = await graf('/drives/' + driveId + '/items/' + f.id + '/copy?@microsoft.graph.conflictBehavior=fail', {
+    method: 'POST', raw: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ parentReference: { driveId, id: mappId[MAPP_FORHAND] }, name: namn }),
+  });
+  if (r.status !== 202) return;                         // 409 = en annan skärm hann före
+  const bevakning = r.headers.get('Location');
+  let nyId = null;
+  for (let i = 0; i < 40 && !nyId; i++) {
+    await sov(1000);
+    const s = await (await fetch(bevakning)).json().catch(() => ({}));
+    if (s.status === 'completed') nyId = s.resourceId;
+    else if (s.status === 'failed') return;
+  }
+  if (!nyId) return;
+  await fixaKopia(nyId);
+  await hamtaEta(); rita(true);
+}
+async function kollaForhand() {
+  if (forhandKor || !mappId[MAPP_FORHAND]) return;
+  forhandKor = true;
+  try {
+    const nu = Date.now();
+    for (const m of MAPPAR) for (const f of sorterad(m)) {
+      if (!f.xlsx || !f.spId) continue;
+      const alder = nu - new Date(f.lastModifiedDateTime).getTime();
+      if (alder < 20000 || alder > 30 * 60000) continue;   // vänta tills den legat still, bara nyligen ändrade
+      const p = forhand.get(f.spId);
+      if (p && forhandTid(p) >= tidKod(f.lastModifiedDateTime)) continue;
+      try { await gorForhand(f); } catch (e) { console.warn('Förhandskopia', f.name, e.message); }
+    }
+  } finally { forhandKor = false; }
+}
+
 // ---------- Loop ----------
 let senastEta = 0;
 async function uppdatera(tvinga) {
@@ -547,6 +644,7 @@ async function uppdatera(tvinga) {
     if (tvinga || Date.now() - senastEta > INTERVALL_ETA) { jobb.push(hamtaEta()); senastEta = Date.now(); }
     await Promise.all(jobb);
     rita(tvinga);
+    if (!qs.get('demo')) kollaForhand();   // körs i bakgrunden, väntas inte in
   } catch (e) {
     console.error(e); status('Kunde inte hämta journalerna: ' + e.message, 'fel', 8000);
   } finally { upptagen = false; }
@@ -585,7 +683,7 @@ function startaDemo() {
     status('');
     setInterval(() => uppdatera(false), INTERVALL);
     // SharePoint gör en ny förhandsbild upp till ett par minuter efter sparning – hämta om bilden för nyss ändrade journaler
-    setInterval(friskaBilder, 30000);
+    setInterval(friskaBilder, 10000);
     // Bildadresserna från SharePoint slutar gälla efter en tid – rita om med nya en gång i halvtimmen
     setInterval(() => { bildCache.clear(); rita(true); }, 30 * 60000);
   } catch (e) {
