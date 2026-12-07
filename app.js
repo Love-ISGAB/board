@@ -72,7 +72,8 @@ const filer = {};                // mappnamn -> [driveItem]
 let eta = new Map();             // listItemId (text) -> ETAText
 let forhand = new Map();         // listItemId -> {id, name}
 const bildCache = new Map();     // nyckel -> {url, tid}
-let fort = null;                 // mappnamn i fortsättningsvyn, annars null
+let fragaSvar = null;            // väntande dubblettfråga; stängs dialogen med Esc/klick utanför räknas det som Avbryt
+let fort = null;                // mappnamn i fortsättningsvyn, annars null
 let visad = null;                // journal i stora vyn
 let senasteSig = '';
 let upptagen = false;
@@ -405,7 +406,10 @@ function dialog(text, knappar) {
   }
   $('dialog').classList.remove('dold');
 }
-function stangDialog() { $('dialog').classList.add('dold'); }
+function stangDialog() {
+  $('dialog').classList.add('dold');
+  if (typeof fragaSvar === 'function') { const s = fragaSvar; fragaSvar = null; s(false); }   // dubblettfrågan stängd = Avbryt
+}
 $('dialog').addEventListener('click', ev => { if (ev.target.id === 'dialog') stangDialog(); });
 document.addEventListener('keydown', ev => {
   if (ev.key !== 'Escape') return;
@@ -498,10 +502,101 @@ function uppladdningsDialog(filerAttLadda) {
   knappar.push(['Avbryt', 'sekundar', stangDialog]);
   dialog('Var ska anlöpsjournalen ligga?', knappar);
 }
+// ---------- Dubblettkontroll före uppladdning (Love 2026-12-07) ----------
+// Läser fartygsnamn (rubriken på rad 1 / första stycket, annars filnamnet) och ETA (texten mellan "ETA:" och
+// "AVG TILL", samma regel som flödet "Board läs ETA") ur filen i webbläsaren och jämför med journalerna på Board.
+async function zipFil(blob, namn) {
+  const buf = new Uint8Array(await blob.arrayBuffer()), dv = new DataView(buf.buffer);
+  let e = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) return null;
+  let p = dv.getUint32(e + 16, true); const antal = dv.getUint16(e + 10, true), dek = new TextDecoder();
+  for (let k = 0; k < antal; k++) {
+    const metod = dv.getUint16(p + 10, true), storlek = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true), xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lok = dv.getUint32(p + 42, true);
+    const fnamn = dek.decode(buf.subarray(p + 46, p + 46 + nl));
+    if (fnamn === namn) {
+      const start = lok + 30 + dv.getUint16(lok + 26, true) + dv.getUint16(lok + 28, true);
+      const data = buf.subarray(start, start + storlek);
+      if (metod === 0) return dek.decode(data);
+      const s = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return await new Response(s).text();
+    }
+    p += 46 + nl + xl + cl;
+  }
+  return null;
+}
+function xmlText(s) { return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&'); }
+async function lasJournal(fil) {
+  let rubrik = '', alltText = '';
+  try {
+    if (/\.docx$/i.test(fil.name)) {
+      const x = await zipFil(fil, 'word/document.xml') || '';
+      const tx = s => xmlText([...s.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join(''));
+      alltText = tx(x);
+      rubrik = ([...x.matchAll(/<w:p[\s>][\s\S]*?<\/w:p>/g)].map(m => tx(m[0]).trim()).find(t => t) || '');
+    } else {
+      const ss = [...((await zipFil(fil, 'xl/sharedStrings.xml')) || '').matchAll(/<si>([\s\S]*?)<\/si>/g)]
+        .map(m => xmlText([...m[1].matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map(t => t[1]).join('')));
+      const ark = (await zipFil(fil, 'xl/worksheets/sheet1.xml')) || '';
+      const celler = [];
+      for (const m of ark.matchAll(/<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const v = /<v>([^<]*)<\/v>/.exec(m[4] || '');
+        let t = '';
+        if (/t="s"/.test(m[3]) && v) t = ss[+v[1]] || '';
+        else if (/t="b"/.test(m[3])) t = '';
+        else if (v) t = xmlText(v[1]);
+        else t = xmlText([...(m[4] || '').matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map(x => x[1]).join(''));
+        if (t !== '') celler.push([+m[2], t]);
+      }
+      alltText = celler.map(c => c[1]).join(' ');
+      rubrik = ((celler.find(c => c[0] === 1 && c[1].trim()) || [])[1] || '').trim();
+    }
+  } catch (e) { console.warn('Kunde inte läsa', fil.name, e); }
+  const m = /ETA:([\s\S]*?)AVG TILL/i.exec(alltText);
+  return { rubrik, eta: m ? m[1].trim() : '' };
+}
+function fartygNyckel(s) {
+  return String(s || '').replace(/\.(docx|xlsx)$/i, '').replace(/\s*\(\d+\)\s*$/, '').replace(/^\s*(m\/?v|m\/?t)\s+/i, '')
+    .toLowerCase().replace(/[^a-z0-9åäöæøü]/g, '');
+}
+function etaDag(text) { const p = etaPos(text); return p >= 9999999900 ? null : Math.floor(p / 100); }
+async function hittaDubbletter(fil) {
+  const info = await lasJournal(fil);
+  const rubrik = /anl[öo]psjournal/i.test(info.rubrik) ? '' : info.rubrik;   // gamla journaler har "ANLÖPSJOURNAL" som rubrik
+  const namn = new Set([fartygNyckel(fil.name), fartygNyckel(rubrik)].filter(Boolean));
+  const dag = etaDag(info.eta);
+  if (dag === null) return { info, traffar: [] };   // utan läsbar ETA går det inte att jämföra
+  const traffar = [];
+  for (const m of MAPPAR) {
+    if (m === MAPP_ARKIV || m === MAPP_FORHAND) continue;
+    for (const f of (filer[m] || [])) {
+      const id = String((f.sharepointIds && f.sharepointIds.listItemId) || '');
+      if (namn.has(fartygNyckel(f.name)) && etaDag(eta.get(id)) === dag) traffar.push([f, m]);
+    }
+  }
+  return { info, traffar };
+}
+function fragaDubblett(fil, info, traffar) {
+  return new Promise(svar => {
+    const lista = traffar.map(([f, m]) => '• ' + f.name.replace(/\.(docx|xlsx)$/i, '') + ' i ' + namnFor(m) + ' (ETA ' + (eta.get(String(f.sharepointIds.listItemId)) || '?') + ')').join('\n');
+    dialog('Det finns redan en anlöpsjournal med samma fartyg och ETA:\n' + lista +
+      '\n\nVill du verkligen ladda upp ' + fil.name + ' (ETA ' + info.eta + ')?', [
+      ['Ja, ladda upp ändå', 'primar', () => { fragaSvar = null; stangDialog(); svar(true); }],
+      ['Avbryt', 'sekundar', () => { fragaSvar = null; stangDialog(); svar(false); }],
+    ]);
+    fragaSvar = svar;
+  });
+}
+
 async function laddaUpp(lista, mapp, namn) {
   for (const fil of lista) {
     if (!/\.(docx|xlsx)$/i.test(fil.name)) { status('Bara .docx och .xlsx kan laddas upp (' + fil.name + ').', 'fel', 8000); continue; }
     if (fil.size > 4 * 1024 * 1024) { status(fil.name + ' är större än 4 MB.', 'fel', 8000); continue; }
+    try {
+      const { info, traffar } = await hittaDubbletter(fil);
+      if (traffar.length && !(await fragaDubblett(fil, info, traffar))) { status(fil.name + ' laddades inte upp.', '', 4000); continue; }
+    } catch (e) { console.warn('Dubblettkontrollen misslyckades', e); }
     status('Laddar upp ' + fil.name + ' …', '', 0);
     try {
       await graf('/drives/' + driveId + '/items/' + mappId[mapp] + ':/' + encodeURIComponent(fil.name) + ':/content?@microsoft.graph.conflictBehavior=rename', {
