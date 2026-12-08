@@ -160,10 +160,14 @@ async function hamtaEta() {
     eta = ny;
   }
   if (mappId[MAPP_FORHAND]) {
-    const lista = await grafAlla('/drives/' + driveId + '/items/' + mappId[MAPP_FORHAND] + '/children?$select=id,name&$top=999');
+    const lista = await grafAlla('/drives/' + driveId + '/items/' + mappId[MAPP_FORHAND] + '/children?$select=id,name,createdDateTime,lastModifiedDateTime&$top=999');
     const ny = new Map();
     for (const f of lista) {
       const m = /^(\d+)-(\d{14})\.xlsx$/i.exec(f.name); if (!m) continue;
+      // Bara färdiga kopior (Love 2026-12-08: förhandsbilden visade SANT/FALSKT/####). Flödets kopia skapas först och
+      // ändras sedan av Office-skriptet; är den inte ändrad efter att den skapades har skriptet inte körts (än) –
+      // då visas föregående kopia. Sidans egna kopior får sitt riktiga namn först när de är klara (gorForhand).
+      if (new Date(f.lastModifiedDateTime) - new Date(f.createdDateTime) < 1500) continue;
       const g = ny.get(m[1]); if (!g || g.name < f.name) ny.set(m[1], f);
     }
     forhand = ny;
@@ -696,9 +700,11 @@ async function gorForhand(f) {
   const namn = f.spId + '-' + tk + '.xlsx';
   if (forhandPagar.has(namn)) return;
   forhandPagar.add(namn);
+  // Kopieras först under ett tillfälligt namn ("_" först – räknas inte som förhandskopia) och får sitt riktiga
+  // namn först när ☒/☐ och rubriken är klara, så att ingen skärm hämtar en bild av den orörda kopian.
   const r = await graf('/drives/' + driveId + '/items/' + f.id + '/copy?@microsoft.graph.conflictBehavior=fail', {
     method: 'POST', raw: true, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ parentReference: { driveId, id: mappId[MAPP_FORHAND] }, name: namn }),
+    body: JSON.stringify({ parentReference: { driveId, id: mappId[MAPP_FORHAND] }, name: '_' + namn }),
   });
   if (r.status !== 202) return;                         // 409 = en annan skärm hann före
   const bevakning = r.headers.get('Location');
@@ -711,6 +717,9 @@ async function gorForhand(f) {
   }
   if (!nyId) return;
   await fixaKopia(nyId);
+  await sov(2000);   // så att ändringstiden säkert ligger efter skapandet
+  await grafIgen('/drives/' + driveId + '/items/' + nyId + '?@microsoft.graph.conflictBehavior=fail', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: namn }) });
   await hamtaEta(); rita(true);
 }
 async function kollaForhand() {
