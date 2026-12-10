@@ -384,13 +384,46 @@ function gransFor(mapp) {
 function hittaMapp(f) { return MAPPAR.find(m => (filer[m] || []).some(x => x.id === f.id)); }
 
 // ---------- Stora vyn ----------
+// Stora vyn fyller rutan (Love 2026-12-10): SharePoints bild är fyrkantig med journalen i mitten och vita kanter
+// runt om. Sidan läser bilden (svc.ms tillåter CORS), letar upp journalens kanter och beskär bort det vita.
+// Hela journalen syns alltid; rutan får journalens egen form. Går det inte visas bilden som förut.
+const beskurenCache = new Map();
+async function beskuren(url) {
+  if (beskurenCache.has(url)) return beskurenCache.get(url);
+  let ut = { src: url, form: null };
+  try {
+    const bm = await createImageBitmap(await (await fetch(url)).blob());
+    const W = bm.width, H = bm.height;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bm, 0, 0);
+    const d = g.getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+      const i = (y * W + x) * 4;
+      if (d[i] < 200 || d[i + 1] < 200 || d[i + 2] < 200) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 > x0 && y1 > y0) {
+      const m = Math.round(W * 0.015);   // lite vit marginal kvar runt journalen
+      x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(W - 1, x1 + m); y1 = Math.min(H - 1, y1 + m);
+      const w = x1 - x0 + 1, h = y1 - y0 + 1;
+      const k = document.createElement('canvas'); k.width = w; k.height = h;
+      k.getContext('2d').drawImage(c, x0, y0, w, h, 0, 0, w, h);
+      const blob = await new Promise(r => k.toBlob(r, 'image/png'));
+      if (blob) ut = { src: URL.createObjectURL(blob), form: w / h };
+    }
+  } catch (e) { console.warn('Kunde inte beskära bilden', e.message); }
+  if (beskurenCache.size > 30) { const [k0, v0] = beskurenCache.entries().next().value; if (v0.src.startsWith('blob:')) URL.revokeObjectURL(v0.src); beskurenCache.delete(k0); }
+  beskurenCache.set(url, ut);
+  return ut;
+}
 async function visaStor(f) {
   visad = f;
   const ruta = document.querySelector('.storbild'); ruta.classList.toggle('xlsx', f.xlsx);
-  const img = $('storbildImg'); img.removeAttribute('src');
+  const img = $('storbildImg'); img.removeAttribute('src'); ruta.style.aspectRatio = '';
   $('storvy').classList.remove('dold');
-  const liten = await bildUrl(f, 'c700x990'); if (liten && visad === f) img.src = liten;
-  const stor = await bildUrl(f, 'c1600x2260'); if (stor && visad === f) img.src = stor;
+  const visa = async url => { const b = await beskuren(url); if (visad !== f) return; img.src = b.src; ruta.style.aspectRatio = b.form ? String(b.form) : ''; };
+  const liten = await bildUrl(f, 'c700x990'); if (liten && visad === f) await visa(liten);
+  const stor = await bildUrl(f, 'c1600x2260'); if (stor && visad === f) await visa(stor);
 }
 $('btnStang').addEventListener('click', () => { visad = null; $('storvy').classList.add('dold'); });
 $('btnRedigera').addEventListener('click', () => { if (visad) window.open(visad.webUrl, '_blank'); });
