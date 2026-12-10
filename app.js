@@ -249,12 +249,13 @@ function nyttKort(f) {
   kort.addEventListener('click', () => visaStor(f));
   kort.appendChild(korg);
   plats.appendChild(kort);
-  bildUrl(f, 'c700x990').then(url => {
+  bildUrl(f, 'c700x990').then(async url => {
     if (!url) return;
+    const b = await beskuren(url);   // vita kanter bort även på korten (Love 2026-12-10)
     const bild = kort.querySelector('.bild');
-    const img = new Image(); img.alt = f.name; img.decoding = 'async';
+    const img = new Image(); img.alt = f.name; img.decoding = 'async'; img.dataset.kalla = url;
     img.onload = () => { bild.innerHTML = ''; bild.appendChild(img); };
-    img.src = url;
+    img.src = b.src;
   });
   return plats;
 }
@@ -412,7 +413,7 @@ async function beskuren(url) {
       if (blob) ut = { src: URL.createObjectURL(blob), form: w / h };
     }
   } catch (e) { console.warn('Kunde inte beskära bilden', e.message); }
-  if (beskurenCache.size > 30) { const [k0, v0] = beskurenCache.entries().next().value; if (v0.src.startsWith('blob:')) URL.revokeObjectURL(v0.src); beskurenCache.delete(k0); }
+  if (beskurenCache.size > 150) { /* korten + stora vyn; äldsta tas bort */ const [k0, v0] = beskurenCache.entries().next().value; if (v0.src.startsWith('blob:')) URL.revokeObjectURL(v0.src); beskurenCache.delete(k0); }
   beskurenCache.set(url, ut);
   return ut;
 }
@@ -672,10 +673,11 @@ async function friskaBilder2() {
     if (Date.now() - new Date(f.lastModifiedDateTime).getTime() > 10 * 60000) continue;
     const url = await bildUrl(f, 'c700x990'); if (!url) continue;
     const img = kort.querySelector('img');
-    if (img && img.src === url) continue;
-    const ny = new Image(); ny.alt = f.name;
+    if (img && img.dataset.kalla === url) continue;
+    const bes = await beskuren(url);
+    const ny = new Image(); ny.alt = f.name; ny.dataset.kalla = url;
     ny.onload = () => { const b = kort.querySelector('.bild'); b.innerHTML = ''; b.appendChild(ny); };
-    ny.src = url;
+    ny.src = bes.src;
   }
 }
 
