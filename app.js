@@ -214,8 +214,10 @@ function jamfor(x, y) { return x.pos - y.pos || (y.lastModifiedDateTime > x.last
 function bildkalla(f) {
   if (f.xlsx) {
     const p = forhand.get(f.spId); if (p) return { id: p.id, nyckel: p.name };
-    // Förhandskopian (med ☒/☐) görs av flödet "Board läs ETA" några minuter efter uppladdning –
-    // visa SharePoints egen bild av journalen så länge, i stället för ett tomt kort.
+    // Förhandskopian (med ☒/☐) görs inom ett par minuter efter uppladdning. SharePoints egen bild av journalen
+    // visar kryssrutorna som "##", så kortet visar i stället "Förhandsbild skapas …" (Love 2026-12-10).
+    // Finns ingen kopia efter 5 minuter (t.ex. om den misslyckades) visas SharePoints bild ändå.
+    if (Date.now() - new Date(f.lastModifiedDateTime).getTime() < 5 * 60000) return null;
     return { id: f.id, nyckel: f.id + '|' + f.lastModifiedDateTime + '|orig' };
   }
   return { id: f.id, nyckel: f.id + '|' + f.lastModifiedDateTime };
@@ -243,7 +245,8 @@ function nyttKort(f) {
   kort.className = 'kort' + (f.xlsx ? ' xlsx' : '');
   kort.dataset.id = f.id;
   kortData.set(f.id, f);
-  kort.innerHTML = '<div class="bild"><div class="saknas">' + f.name.replace(/\.(docx|xlsx)$/i, '') + '</div></div>';
+  kort.innerHTML = '<div class="bild"><div class="saknas">' + f.name.replace(/\.(docx|xlsx)$/i, '') +
+    (f.xlsx && !forhand.get(f.spId) ? '<br><small>Förhandsbild skapas …</small>' : '') + '</div></div>';
   const korg = document.createElement('button'); korg.className = 'korg'; korg.title = 'Ta bort'; korg.innerHTML = KORG;
   korg.addEventListener('click', ev => { ev.stopPropagation(); taBortDialog(f); });
   kort.addEventListener('click', () => visaStor(f));
@@ -425,6 +428,12 @@ async function visaStor(f) {
   const visa = async url => { const b = await beskuren(url); if (visad !== f) return; img.src = b.src; ruta.style.aspectRatio = b.form ? String(b.form) : ''; };
   const liten = await bildUrl(f, 'c700x990'); if (liten && visad === f) await visa(liten);
   const stor = await bildUrl(f, 'c1600x2260'); if (stor && visad === f) await visa(stor);
+  // Ingen bild än (förhandskopian görs) – säg det i stället för en tom vit ruta
+  let tom = document.getElementById('storTom');
+  if (!liten && !stor && visad === f) {
+    if (!tom) { tom = document.createElement('div'); tom.id = 'storTom'; tom.className = 'saknas'; ruta.appendChild(tom); }
+    tom.textContent = f.name.replace(/\.(docx|xlsx)$/i, '') + ' – förhandsbild skapas …'; img.style.display = 'none';
+  } else { if (tom) tom.remove(); img.style.display = ''; }
 }
 $('btnStang').addEventListener('click', () => { visad = null; $('storvy').classList.add('dold'); });
 $('btnRedigera').addEventListener('click', () => { if (visad) window.open(visad.webUrl, '_blank'); });
